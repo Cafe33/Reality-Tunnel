@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -62,6 +63,9 @@ func servePrepared(ctx context.Context, args []string, ready chan<- struct{}) er
 	token, err := loadToken(filepath.Join(*dir, "token"))
 	if err != nil {
 		return err
+	}
+	if v, ok := ctx.Value(activeKey{}).(selection); ok {
+		token, _ = base64.RawURLEncoding.DecodeString(v.Session)
 	}
 	cert, err := tls.LoadX509KeyPair(filepath.Join(*dir, "cert.pem"), filepath.Join(*dir, "key.pem"))
 	if err != nil {
@@ -150,6 +154,7 @@ func servePrepared(ctx context.Context, args []string, ready chan<- struct{}) er
 
 func dialDirect(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("direct-client", flag.ContinueOnError)
+	probeOnly := fs.Bool("probe-only", false, "only local test socket")
 	pinned := fs.Bool("paired", false, "certificate pin determines peer identity")
 	peer := fs.String("connect", "", "Kharej TLS host:port")
 	bind := fs.String("bind", "0.0.0.0", "IPv4 address for customer listeners")
@@ -242,6 +247,9 @@ func dialDirect(ctx context.Context, args []string) error {
 		go sweepIdle(ctx, ready)
 		go fillDirectWarm(ctx, dialer, *peer, token, ready)
 	}
+	if *probeOnly {
+		mappings = nil
+	}
 	listeners := make([]net.Listener, 0, len(mappings))
 	defer func() {
 		for _, l := range listeners {
@@ -266,7 +274,9 @@ func dialDirect(ctx context.Context, args []string) error {
 		}
 		defer closeOnCancel(ctx, l)()
 		listeners = append(listeners, l)
-		runInitial(*control)
+		if !*probeOnly {
+			runInitial(*control)
+		}
 		mappings = append(mappings, portMapping{})
 	}
 	slots := make(chan struct{}, *max)

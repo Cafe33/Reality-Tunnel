@@ -156,3 +156,86 @@ func TestLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestLateBackend(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dir := filepath.Join(t.TempDir(), "keys")
+	if e := initKeys([]string{"--dir", dir, "--sni", "test.example.org"}); e != nil {
+		t.Fatal(e)
+	}
+	dest, e := net.Listen("tcp4", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	address := dest.Addr().String()
+	_, port, _ := net.SplitHostPort(address)
+	probe, e := net.Listen("tcp4", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	link := probe.Addr().String()
+	probe.Close()
+	dest.Close()
+	sock := filepath.Join(t.TempDir(), "speed.sock")
+	errs := make(chan error, 2)
+	go func() {
+		errs <- portal(ctx, []string{"--dir", dir, "--link", link, "--bind", "127.0.0.2", "--control", sock, "--ports", port})
+	}()
+	go func() {
+		errs <- bridge(ctx, []string{"--dir", dir, "--connect", link, "--ports", port, "--sni", "test.example.org"})
+	}()
+	for end := time.Now().Add(10 * time.Second); ; {
+		select {
+		case e := <-errs:
+			t.Fatal(e)
+		default:
+		}
+		b, e := os.ReadFile(filepath.Join(filepath.Dir(sock), "first-run.json"))
+		if e == nil {
+			var x reading
+			if json.Unmarshal(b, &x) != nil || x.Sample.Down <= 0 || x.Sample.Up <= 0 {
+				t.Fatal(x)
+			}
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("offline target prevented speed test")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	c, e := net.DialTimeout("tcp4", "127.0.0.2:"+port, time.Second)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c.SetDeadline(time.Now().Add(6 * time.Second))
+	c.Write([]byte("test"))
+	_, e = c.Read(make([]byte, 1))
+	c.Close()
+	if e == nil || os.IsTimeout(e) {
+		t.Fatal("offline target did not close", e)
+	}
+	live, e := net.Listen("tcp4", address)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer live.Close()
+	go func() {
+		peer, e := live.Accept()
+		if e == nil {
+			defer peer.Close()
+			io.Copy(peer, peer)
+		}
+	}()
+	c, e = net.DialTimeout("tcp4", "127.0.0.2:"+port, time.Second)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(6 * time.Second))
+	c.Write([]byte("live"))
+	got := make([]byte, 4)
+	if _, e = io.ReadFull(c, got); e != nil || string(got) != "live" {
+		t.Fatal(e, string(got))
+	}
+}

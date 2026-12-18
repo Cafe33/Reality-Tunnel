@@ -1,11 +1,10 @@
 package main
 
 import (
-	"encoding/base64"
 	"encoding/json"
-	"errors"
+
 	"fmt"
-	"net"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,24 +25,59 @@ func color(code, s string) string {
 	}
 	return "\x1b[" + code + "m" + s + "\x1b[0m"
 }
-func aqua(s string) string  { return color("1;96", s) }
-func muted(s string) string { return color("90", s) }
-func lime(s string) string  { return color("1;92", s) }
-func gold(s string) string  { return color("1;93", s) }
-func line()                 { fmt.Println(muted("  " + strings.Repeat("─", 72))) }
+
+const cyan = "83;225;243"
+const violet = "184;151;255"
+const mint = "89;232;170"
+const amber = "255;199;103"
+const rose = "255;113;139"
+const pale = "220;231;248"
+
+func ink(rgb, s string) string  { return color("38;2;"+rgb, s) }
+func chip(rgb, s string) string { return color("1;38;2;14;19;36;48;2;"+rgb, " "+s+" ") }
+func aqua(s string) string      { return ink(cyan, s) }
+func lime(s string) string      { return ink(mint, s) }
+func muted(s string) string     { return ink("141;158;187", s) }
+func gold(s string) string      { return ink(amber, s) }
+func line()                     { fmt.Println("  " + ink("58;80;117", strings.Repeat("─", 44))) }
 func header(name string) {
-	if tty {
+	if tty && !sandboxDemo {
 		fmt.Print("\x1b[2J\x1b[H")
 	}
-	badge := aqua("  TUNNEL MANAGER")
-	if demo {
-		badge = gold("  PREVIEW")
+	fmt.Println("\n  " + chip(cyan, "RT") + color("1;97", "  REALITY ") + ink(violet, "TUNNEL") + muted("   v1.1.0"))
+	tag := chip(mint, "TLS 1.3")
+	if sandboxDemo {
+		tag = chip(amber, "LOCAL")
+	} else if demo {
+		tag = chip(amber, "PREVIEW")
 	}
-	fmt.Println("  " + color("1;30;106", " RT  ") + aqua("  REALITY TUNNEL ") + muted("1.0 /   ") + color("1;97", fmt.Sprintf("%-22s", name)) + badge)
+	fmt.Println("  " + tag + "  " + ink(pale, name))
 	line()
 }
-func panel(t string)         { fmt.Println(); fmt.Println("  " + aqua(t)); line() }
-func option(i int, v string) { fmt.Printf("\n  %s  %s\n", aqua(fmt.Sprintf("[%d]", i)), v) }
+func panel(t string) { fmt.Println("\n  " + ink(violet, "┃ ") + ink(pale, t)) }
+func option(i int, v string) {
+	c := cyan
+	if v == "Reverse" || strings.HasPrefix(v, "Kharej") {
+		c = violet
+	}
+	if strings.HasPrefix(v, "Remove") {
+		c = rose
+	}
+	if v == "Cancel" {
+		c = "146;161;183"
+	}
+	fmt.Printf("  %s  %s\n", chip(c, strconv.Itoa(i)), ink(c, v))
+}
+func actions() {
+	fmt.Println("\n  " + muted("MANAGE                SYSTEM"))
+	labels := []string{"", "New tunnel", "Edit tunnel", "Tunnel status", "Remove tunnel", "Full uninstall", "Exit"}
+	colors := []string{"", cyan, violet, mint, amber, rose, pale}
+	for i := 1; i <= 3; i++ {
+		fmt.Printf("\n  %s  %s   %s  %s\n", chip(colors[i], strconv.Itoa(i)), ink(colors[i], fmt.Sprintf("%-14s", labels[i])), chip(colors[i+3], strconv.Itoa(i+3)), ink(colors[i+3], labels[i+3]))
+	}
+	fmt.Println()
+	line()
+}
 func drawHome(items []record, preview bool) {
 	demo = preview
 	header("Dashboard")
@@ -53,104 +87,12 @@ func drawHome(items []record, preview bool) {
 			active++
 		}
 	}
-	fmt.Printf("  %s    %s    %s\n", lime(fmt.Sprintf("%d running", active)), muted(fmt.Sprintf("%d configured", len(items))), muted("TCP / TLS 1.3    •    v2.5 core"))
-	line()
-	fmt.Println("  " + muted("MANAGE") + "                         " + muted("TOOLS"))
-	labels := []string{"", "New tunnel", "Pairing information", "Tunnel status", "Speed test", "Remove tunnel", "Resource usage", "Exit", "Test results"}
-	for _, p := range [][2]int{{1, 4}, {2, 8}, {3, 5}, {7, 6}} {
-		fmt.Printf("\n  %s  %-23s   %s  %s\n", aqua(fmt.Sprintf("[%d]", p[0])), labels[p[0]], aqua(fmt.Sprintf("[%d]", p[1])), labels[p[1]])
-	}
-	fmt.Println()
-	line()
+	fmt.Printf("  %s    %s    %s\n", lime(fmt.Sprintf("● %d live", active)), muted(fmt.Sprintf("%d saved", len(items))), aqua("TCP / TLS 1.3"))
+	actions()
 }
-func (m *menuReader) pairing() error {
-	all, e := records()
-	if e != nil {
-		return e
-	}
-	var opts []string
-	var sources []record
-	for _, v := range all {
-		if v.Role == "portal" {
-			opts = append(opts, v.Kind+"  /  "+v.Endpoint+"  /  "+v.Ports)
-			sources = append(sources, v)
-		}
-	}
-	if len(opts) == 0 {
-		return errors.New("open this on the server that generated the code")
-	}
-	i, e := m.choice("Reveal private code", append(opts, "Back")...)
-	if e != nil || i > len(sources) {
-		return e
-	}
-	v := sources[i-1]
-	ip, port, e := net.SplitHostPort(v.Endpoint)
-	if e != nil {
-		return e
-	}
-	n, e := strconv.Atoi(port)
-	if e != nil {
-		return e
-	}
-	maps, e := parseMappings(v.Ports)
-	if e != nil {
-		return e
-	}
-	code := enrollment{IP: ip, LinkPort: n, SNI: v.SNI}
-	if !v.Entry {
-		code.Mode = "direct"
-	}
-	seen := map[int]bool{}
-	for _, p := range maps {
-		if !seen[p.target] {
-			code.Ports = append(code.Ports, p.target)
-			seen[p.target] = true
-		}
-	}
-	for f, dst := range map[string]*string{"pin.txt": &code.Pin, "token": &code.Token} {
-		b, e := os.ReadFile(filepath.Join(stateRoot, v.Name, "keys", f))
-		if e != nil {
-			return e
-		}
-		*dst = strings.TrimSpace(string(b))
-	}
-	b, e := json.Marshal(code)
-	if e != nil {
-		return e
-	}
-	fmt.Println(gold("  Private pairing code  /  share only with your peer"))
-	fmt.Println("RT1." + base64.RawURLEncoding.EncodeToString(b))
-	return nil
-}
-func report(resources bool) error {
-	items, e := records()
-	if e != nil {
-		return e
-	}
-	shown := 0
-	for i, v := range items {
-		if resources {
-			showItem(i, v)
-			continue
-		}
-		if !v.Entry {
-			continue
-		}
-		panel(v.Kind + "  /  " + v.Ports)
-		shown++
-		if !result(v) {
-			fmt.Println("  Waiting for the first check")
-		}
-		var r reading
-		if b, e := os.ReadFile(filepath.Join(stateRoot, v.Name, "latest.json")); e == nil && json.Unmarshal(b, &r) == nil {
-			fmt.Println("  Manual test / " + r.At.Local().Format("2006-01-02 15:04"))
-			drawRate(r.Sample)
-		}
-	}
-	if len(items) == 0 || !resources && shown == 0 {
-		fmt.Println("  No matching tunnels on this server. Speed results are on Iran.")
-	}
-	return nil
+func routeHeading(i int, label string) {
+	c := []string{cyan, violet}[i]
+	fmt.Printf("\n  %s  %s   %s\n", chip(c, fmt.Sprintf("0%d", i+1)), ink(c, strings.ToUpper(label)), muted("measuring ..."))
 }
 func (m *menuReader) privateCode() (string, error) {
 	if os.Getenv("TERM") != "" {
@@ -160,18 +102,21 @@ func (m *menuReader) privateCode() (string, error) {
 			defer func() { cmd := exec.Command("stty", "echo"); cmd.Stdin = os.Stdin; cmd.Run(); fmt.Println() }()
 		}
 	}
-	return m.read("Private RT1 code: ")
+	return m.read("Private RT11 code: ")
 }
 func drawRate(s sample) {
+	c := cyan
+	if s.Reverse {
+		c = violet
+	}
+	fmt.Printf("  %s   %s\n", muted("RTT "), gold(fmt.Sprintf("%.2f ms", s.RTT)))
 	peak := max(1.0, s.Down, s.Up)
-	fmt.Printf("  RTT  %.2f ms\n", s.RTT)
 	for _, x := range []struct {
-		label string
-		v     float64
-		c     string
-	}{{"DOWN", s.Down, "96"}, {"UP  ", s.Up, "92"}} {
-		n := int(24 * x.v / peak)
-		fmt.Printf("  %s  %s%s  %8.1f Mbps\n", x.label, color(x.c, strings.Repeat("█", n)), color("90", strings.Repeat("░", 24-n)), x.v)
+		label, rgb string
+		v          float64
+	}{{"↓ DL", c, s.Down}, {"↑ UL", mint, s.Up}} {
+		n := int(16*x.v/peak + 0.5)
+		fmt.Println("  " + ink(x.rgb, x.label) + "  " + ink(x.rgb, strings.Repeat("━", n)) + ink("63;74;99", strings.Repeat("─", 16-n)) + " " + ink(pale, fmt.Sprintf("%8.1f", x.v)) + muted(" Mbps"))
 	}
 }
 func result(v record) bool {
@@ -220,30 +165,4 @@ func showItem(i int, v record) {
 	if v.Entry && !result(v) {
 		fmt.Println("  First test pending")
 	}
-}
-func (m *menuReader) speedMenu() error {
-	all, e := records()
-	if e != nil {
-		return e
-	}
-	var items []record
-	var opts []string
-	for _, v := range all {
-		if v.Entry && serviceStatus(v.Name+".service") == "active" {
-			items = append(items, v)
-			opts = append(opts, v.Kind+"  /  "+v.Ports+"  /  "+v.Endpoint)
-		}
-	}
-	if len(items) == 0 {
-		return errors.New("run this test on Iran with an active entry")
-	}
-	n, e := m.choice("Active links", append(opts, "Back")...)
-	if e != nil || n > len(items) {
-		return e
-	}
-	i, e := m.choice("Shared bandwidth / max payload both ways", "Quick   32 MiB", "Normal  256 MiB", "Long    2 GiB", "Back")
-	if e != nil || i == 4 {
-		return e
-	}
-	return measureUnit(items[n-1].Name, []byte{10, 20, 60}[i-1])
 }

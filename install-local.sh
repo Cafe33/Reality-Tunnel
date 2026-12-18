@@ -2,9 +2,9 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 case "$(uname -m)" in
-  x86_64|amd64) bin=reality-tunnel-linux-amd64; sum=f7547b90840f850dc5c076f8c75d16c110d0fc461b8f7c6ff0b3ecaf7cda7932 ;;
-  aarch64|arm64) bin=reality-tunnel-linux-arm64; sum=c2dc20fec59231ae98e4ab081cdb38f7f727d614914c241c02bdc21be8d321d4 ;;
-  armv7l|armv7) bin=reality-tunnel-linux-armv7; sum=b690b6fe25df2dfbfca256b13ea92029541eec2b1eaa80d60d75ebee4d0065da ;;
+  x86_64|amd64) bin=reality-tunnel-linux-amd64; sum=e62f8f0f3339370aaf0d95f4f38c4c5fc753a65ec19922f8c1e3c2261d811cbd ;;
+  aarch64|arm64) bin=reality-tunnel-linux-arm64; sum=9f43a94bf89a35c20fc72bf7b4c8b08e5f6b203ae69de9e55ea3cc5bfb8061b5 ;;
+  armv7l|armv7) bin=reality-tunnel-linux-armv7; sum=7f2dec1b60b616491d7403a4cdc90697786744aaf50e1fc552eff87134af8d58 ;;
   *) echo "Unsupported CPU" >&2; exit 1 ;;
 esac
 printf '%s  %s\n' "$sum" "$bin" | sha256sum -c -
@@ -24,4 +24,4 @@ mv -T -- "$tmp" "$dir/reality-tunnel"
 trap - EXIT
 "$dir/reality-tunnel" version
 echo 'Menu: /opt/reality-tunnel/reality-tunnel menu'
-exec "$dir/reality-tunnel" menu
+exec "$dir/reality-tunnel" start

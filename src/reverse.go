@@ -50,9 +50,9 @@ const (
 func main() {
 	log.SetFlags(log.LstdFlags)
 	if len(os.Args) < 2 {
-		os.Args = append(os.Args, "menu")
+		os.Args = append(os.Args, "start")
 	}
-	if os.Args[1] == "menu" {
+	if os.Args[1] == "menu" || os.Args[1] == "start" {
 		if e := runMenu(); e != nil {
 			log.Fatal(e)
 		}
@@ -66,7 +66,13 @@ func main() {
 	case "preview":
 		drawHome(nil, true)
 	case "version":
-		fmt.Println("Reality Tunnel 1.0 / RevLink 2.5 TLS")
+		fmt.Println("Reality Tunnel 1.1.0 / RevLink 2.5 TLS")
+	case "local":
+		err = localDemo(ctx)
+	case "client":
+		err = client(ctx, os.Args[2])
+	case "agent":
+		err = agent(ctx, os.Args[2:])
 	case "portal":
 		err = portal(ctx, os.Args[2:])
 	case "bridge":
@@ -412,7 +418,7 @@ func portal(ctx context.Context, args []string) error {
 				c.SetDeadline(expiry)
 				select {
 				case idle <- idleConn{c, expiry}:
-					if *control != "" {
+					if *control != "" && !*probeOnly {
 						initial.Do(func() { runInitial(*control) })
 					}
 				default:
@@ -599,6 +605,13 @@ func bridge(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if v, ok := ctx.Value(activeKey{}).(selection); ok {
+		token, _ = base64.RawURLEncoding.DecodeString(v.Session)
+		pinText = []byte(v.Pin)
+		if len(v.Ports) == 0 || sandboxDemo {
+			allowed = map[uint16]bool{}
+		}
+	}
 	pin, err := hex.DecodeString(strings.TrimSpace(string(pinText)))
 	if err != nil || len(pin) != sha256.Size {
 		return errors.New("invalid certificate pin")
@@ -615,7 +628,7 @@ func bridge(ctx context.Context, args []string) error {
 				subtle.ConstantTimeCompare(pin, hash[:]) != 1 {
 				return errors.New("Portal certificate pin or validity check failed")
 			}
-			if name != "" {
+			if name != "" && ctx.Value(activeKey{}) == nil {
 				if err := leaf.VerifyHostname(name); err != nil {
 					return fmt.Errorf("Portal SNI name check failed: %w", err)
 				}
@@ -710,6 +723,9 @@ func bridgeOnce(ctx context.Context, peer, target string, allowed map[uint16]boo
 		return errors.New("Portal authentication or port mode mismatch")
 	}
 	if authenticated.CompareAndSwap(false, true) {
+		if ch, ok := ctx.Value(readyKey{}).(chan struct{}); ok {
+			close(ch)
+		}
 		log.Print("Authenticated Portal TLS link")
 	}
 	c.SetDeadline(time.Now().Add(idleLifetime + time.Second))
