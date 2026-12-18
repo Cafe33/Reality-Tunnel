@@ -26,6 +26,9 @@ func (p pair) display() error {
 		return errors.New("code expired / create a new setup")
 	}
 	fmt.Printf("  Kharej %s   Pair TCP %d   Link TCP %d\n  Valid until %s UTC / private one-time code\n", p.IP, p.Base, p.Base+1, time.Unix(p.Until, 0).UTC().Format("15:04:05"))
+	if p.Iran != "" {
+		fmt.Printf("  Return TCP %s:%d   /   Reverse link %d\n", p.Iran, p.Base, p.Base+1)
+	}
 	fmt.Println(p.encode())
 	return nil
 }
@@ -36,7 +39,7 @@ func (m *menuReader) setup() error {
 		return e
 	}
 	if i == 2 {
-		return foreign()
+		return m.foreign()
 	}
 	return m.iran()
 }
@@ -67,7 +70,23 @@ func createPair(root, ip string) (pair, error) {
 	p.Token = readText(filepath.Join(k, "token"))
 	return p, persist(filepath.Join(root, "pair.json"), p)
 }
-func foreign() error {
+func validPublic(ip string) bool {
+	a := net.ParseIP(ip)
+	return goodIP(ip) && !a.IsPrivate() && !(a.To4()[0] == 100 && a.To4()[1] >= 64 && a.To4()[1] < 128)
+}
+func (m *menuReader) iranAddress(kharej string) (string, error) {
+	for {
+		ip, e := m.read("  " + aqua("Iran public IPv4") + "  /  0 back   > ")
+		if e != nil || ip == "0" {
+			return "", e
+		}
+		if validPublic(ip) && ip != kharej {
+			return ip, nil
+		}
+		fmt.Println(gold("  Enter a different public IPv4 for Iran, without a port."))
+	}
+}
+func (m *menuReader) foreign() error {
 	ip := os.Getenv("RT_PUBLIC_IP")
 	if ip == "" {
 		ip, _ = localRoute()
@@ -77,6 +96,12 @@ func foreign() error {
 	}
 	if !goodIP(ip) {
 		return errors.New("invalid public IPv4")
+	}
+	header("Kharej / Generate code")
+	fmt.Println("  " + muted("Kharej IPv4") + "  " + ip)
+	iran, e := m.iranAddress(ip)
+	if e != nil || iran == "" {
+		return e
 	}
 	r, e := newRecord("portal", "")
 	if e != nil {
@@ -88,6 +113,11 @@ func foreign() error {
 	}
 	p, e := createPair(root, ip)
 	if e != nil {
+		removeCreatedFiles(r.Name)
+		return e
+	}
+	p.Iran = iran
+	if e = persist(filepath.Join(root, "pair.json"), p); e != nil {
 		removeCreatedFiles(r.Name)
 		return e
 	}
@@ -232,14 +262,20 @@ func (m *menuReader) iran() error {
 	if e != nil {
 		return e
 	}
-	if e = p.call(selection{Mode: "pause"}); e != nil {
+	if e = p.begin(); e != nil {
 		header("Pairing failed")
-		fmt.Printf("  %s   %s   %s\n", aqua("Iran"), muted("-> TCP"), p.addr("control"))
-		if err, ok := e.(net.Error); ok && err.Timeout() {
-			fmt.Println(gold("  Timeout / check Kharej Pair TCP and the address in the code."))
+		if p.back {
+			fmt.Printf("  Check Iran %s on TCP %d from %s\n", p.Iran, p.Base, p.IP)
+		} else {
+			fmt.Println("  Check Kharej TCP", p.addr("control"))
 		}
 		return e
 	}
+	direction := "Iran -> Kharej"
+	if p.back {
+		direction = "Kharej -> Iran"
+	}
+	fmt.Println(lime("  PAIR OK / ") + direction)
 	var name string
 	for {
 		name, e = m.read("  SNI  /  Enter = compare 5 sites  /  - = off   > ")

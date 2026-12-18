@@ -2,9 +2,9 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 case "$(uname -m)" in
-  x86_64|amd64) bin=reality-tunnel-linux-amd64; sum=b40cd03415bc53e3cecf77644e71ed8b36270b84816b9bbe99360b023626d234 ;;
-  aarch64|arm64) bin=reality-tunnel-linux-arm64; sum=cc5811335c22a54d3ceeada161eadca83d4c2f264bfb02f8657bcdc90a4160cf ;;
-  armv7l|armv7) bin=reality-tunnel-linux-armv7; sum=4adcbe02b58479ed0ad41f2de6c7e46fc2d827812c28c47b1f02f31f53315d7d ;;
+  x86_64|amd64) bin=reality-tunnel-linux-amd64; sum=f3c791a70855b663976d3021ec80d717b279f1854fcf7be5c177ea044908e349 ;;
+  aarch64|arm64) bin=reality-tunnel-linux-arm64; sum=42963733015568907e89aa2c7e96b33c15aba9b46311b397452e624cae5a70a0 ;;
+  armv7l|armv7) bin=reality-tunnel-linux-armv7; sum=236f4c4cb99742386e877c89a5cbffe3ac3dceb073a5b046ab9f3642e62ffba5 ;;
   *) echo "Unsupported CPU" >&2; exit 1 ;;
 esac
 printf '%s  %s\n' "$sum" "$bin" | sha256sum -c -

@@ -40,7 +40,7 @@ func header(name string) {
 	} else if demo {
 		badge = gold("  PREVIEW")
 	}
-	fmt.Println("  " + paint("1;30;106", "  R  ") + aqua("  REALITY TUNNEL ") + muted("1.1.1 /   ") + paint("1;97", fmt.Sprintf("%-22s", name)) + badge)
+	fmt.Println("  " + paint("1;30;106", "  R  ") + aqua("  REALITY TUNNEL ") + muted("1.1.2 /   ") + paint("1;97", fmt.Sprintf("%-22s", name)) + badge)
 	line()
 }
 

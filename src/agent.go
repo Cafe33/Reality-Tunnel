@@ -26,6 +26,8 @@ import (
 
 type pair struct {
 	IP, Pin, Token string
+	Iran           string
+	back           bool
 	Base           int
 	Until          int64
 }
@@ -70,6 +72,9 @@ func decodePair(s string) (pair, error) {
 	if h != nil || len(hash) != 32 || k != nil || len(key) != 32 || (!goodIP(p.IP) && !(sandboxDemo && p.IP == "127.0.0.1")) || p.Base < 10000 || p.Base > 65534 {
 		return p, errors.New("invalid pairing fields")
 	}
+	if p.Iran != "" && (!validPublic(p.Iran) || p.Iran == p.IP) {
+		return p, errors.New("invalid Iran address")
+	}
 	if time.Now().Unix() > p.Until {
 		return p, errors.New("code expired. Create a new code")
 	}
@@ -84,7 +89,13 @@ func (p pair) addr(m string) string {
 }
 func (p pair) call(s selection) error {
 	d := clientTLS(p.Pin, "")
-	c, e := d.Dial("tcp4", p.addr("control"))
+	var c net.Conn
+	var e error
+	if p.back {
+		c, e = p.receive(d)
+	} else {
+		c, e = d.Dial("tcp4", p.addr("control"))
+	}
 	if e != nil {
 		return e
 	}
@@ -194,7 +205,7 @@ func servePair(ctx context.Context, p pair, root, host string) error {
 	if e != nil {
 		return e
 	}
-	l, e := net.Listen("tcp4", fmt.Sprintf("%s:%d", wild(), p.Base))
+	l, e := net.Listen("tcp4", fmt.Sprintf("%s:%d", controlBind(ctx), p.Base))
 	if e != nil {
 		return e
 	}
@@ -232,10 +243,32 @@ func servePair(ctx context.Context, p pair, root, host string) error {
 	slots := make(chan struct{}, 12)
 	handshake, finish := context.WithCancel(ctx)
 	defer finish()
+	callback, stopBack := context.WithCancel(handshake)
+	defer stopBack()
+	handle := func(raw net.Conn) {
+		c := tls.Server(raw, cfg)
+		c.SetDeadline(time.Now().Add(6 * time.Second))
+		var req request
+		if json.NewDecoder(io.LimitReader(c, 2048)).Decode(&req) != nil {
+			c.Close()
+			return
+		}
+		select {
+		case inputs <- incoming{c, req.Select, req.Key}:
+		case <-handshake.Done():
+			c.Close()
+		}
+	}
+	pendingPair := active == nil
 	go func() {
 		defer close(inputs)
 		var pending sync.WaitGroup
 		defer pending.Wait()
+		defer stopBack()
+		if pendingPair && p.Iran != "" {
+			pending.Add(1)
+			go func() { defer pending.Done(); p.offer(callback, handle) }()
+		}
 		for {
 			raw, e := l.Accept()
 			if e != nil {
@@ -248,26 +281,16 @@ func servePair(ctx context.Context, p pair, root, host string) error {
 				continue
 			}
 			pending.Add(1)
-			go func() {
-				defer func() { <-slots; pending.Done() }()
-				c := tls.Server(raw, cfg)
-				c.SetDeadline(time.Now().Add(6 * time.Second))
-				var req request
-				if json.NewDecoder(io.LimitReader(c, 2048)).Decode(&req) != nil {
-					c.Close()
-					return
-				}
-				select {
-				case inputs <- incoming{c, req.Select, req.Key}:
-				case <-handshake.Done():
-					c.Close()
-				}
-			}()
+			go func() { defer func() { <-slots; pending.Done() }(); handle(raw) }()
 		}
 	}()
 	for in := range inputs {
 		in.c.SetDeadline(time.Now().Add(14 * time.Second))
 		s := in.cmd
+		if pilotOnly && len(s.Ports) > 0 {
+			in.c.Close()
+			continue
+		}
 		editing := len(current.Ports) > 0
 		expected := p.Token
 		if editing {
@@ -284,6 +307,11 @@ func servePair(ctx context.Context, p pair, root, host string) error {
 		}
 
 		s.Peer, _, _ = net.SplitHostPort(in.c.RemoteAddr().String())
+		if p.Iran != "" && s.Peer != p.Iran {
+			json.NewEncoder(in.c).Encode(response{Error: "Iran source IP differs from setup"})
+			in.c.Close()
+			continue
+		}
 		active.close()
 		active = nil
 		var reply response
@@ -308,6 +336,7 @@ func servePair(ctx context.Context, p pair, root, host string) error {
 		}
 		committed := reply.Error == "" && active != nil && len(s.Ports) > 0
 		if committed {
+			stopBack()
 			if expire != nil {
 				expire.Stop()
 			}

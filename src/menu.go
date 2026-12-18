@@ -190,7 +190,7 @@ func installUnit(item record, args []string) error {
 	if err != nil {
 		return err
 	}
-	body := "[Unit]\nDescription=Reality Tunnel 1.1.1\nAfter=network-online.target\nWants=network-online.target\n" +
+	body := "[Unit]\nDescription=Reality Tunnel 1.1.2\nAfter=network-online.target\nWants=network-online.target\n" +
 		"[Service]\nType=simple\nUMask=0077\nNoNewPrivileges=true\nRestart=on-failure\nRestartSec=2\n" +
 		"ExecStart=" + exe + " " + strings.Join(args, " ") + "\n[Install]\nWantedBy=multi-user.target\n"
 	fd, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)

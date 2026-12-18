@@ -126,6 +126,12 @@ func (m *menuReader) edit() error {
 	if e != nil || id != 2 {
 		return e
 	}
+	d := clientTLS(v.Pair.Pin, "")
+	ctrl, err := d.Dial("tcp4", v.Pair.addr("control"))
+	if err != nil {
+		return fmt.Errorf("edit requires reachable Kharej Pair TCP / no changes made: %w", err)
+	}
+	ctrl.Close()
 	apply := func(x plan) error {
 		if e := persist(filepath.Join(root, "client.json"), x); e != nil {
 			return e
