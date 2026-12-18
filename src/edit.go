@@ -191,10 +191,10 @@ func localDemo(ctx context.Context) error {
 			return e
 		}
 		fmt.Println("  " + lime("● Local pairing") + muted("   /   127.0.0.1"))
-		fmt.Printf("  %s  %s     %s  %s\n", muted("Pair"), aqua(strconv.Itoa(p.Base)), muted("Link"), ink(violet, strconv.Itoa(p.Base+1)))
+		fmt.Printf("  %s  %s     %s  %s\n", muted("Pair"), aqua(strconv.Itoa(p.Base)), muted("Link"), paint("1;95", strconv.Itoa(p.Base+1)))
 		fmt.Println("  " + lime("✓ Private code shared locally"))
 		line()
-		fmt.Println("  " + chip(violet, "PREVIEW") + "  " + ink(pale, "Dashboard"))
+		fmt.Println("  " + gold("PREVIEW") + "  " + aqua("Dashboard"))
 		actions()
 		fmt.Println("  " + gold("Choose a route in the Iran pane."))
 		fmt.Println("  " + muted("Ctrl+C to stop this local server"))

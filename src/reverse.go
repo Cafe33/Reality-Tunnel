@@ -66,7 +66,7 @@ func main() {
 	case "preview":
 		drawHome(nil, true)
 	case "version":
-		fmt.Println("Reality Tunnel 1.1.0 / RevLink 2.5 TLS")
+		fmt.Println("Reality Tunnel 1.1.1 / RevLink 2.5 TLS")
 	case "local":
 		err = localDemo(ctx)
 	case "client":

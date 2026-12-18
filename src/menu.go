@@ -49,7 +49,7 @@ type record struct {
 }
 
 func (m *menuReader) read(prompt string) (string, error) {
-	fmt.Print(ink(pale, prompt))
+	fmt.Print(prompt)
 	if !m.input.Scan() {
 		m.eof = true
 		if err := m.input.Err(); err != nil {
@@ -61,11 +61,7 @@ func (m *menuReader) read(prompt string) (string, error) {
 }
 func (m *menuReader) choice(title string, items ...string) (int, error) {
 	if title == "Dashboard" {
-		items, e := records()
-		if e != nil {
-			return 0, e
-		}
-		drawHome(items, false)
+		drawHome(nil, false)
 	} else {
 		panel(title)
 		for i, v := range items {
@@ -73,7 +69,7 @@ func (m *menuReader) choice(title string, items ...string) (int, error) {
 		}
 	}
 	for {
-		input, err := m.read(aqua("\n  › "))
+		input, err := m.read(aqua("\n  > "))
 		if err != nil {
 			return 0, err
 		}
@@ -133,7 +129,7 @@ func runMenu() error {
 			return nil
 		}
 		if err != nil {
-			fmt.Println(ink(rose, "  !  "+err.Error()))
+			fmt.Println(paint("1;91", "  !  "+err.Error()))
 		}
 		if m.eof {
 			return nil
@@ -194,7 +190,7 @@ func installUnit(item record, args []string) error {
 	if err != nil {
 		return err
 	}
-	body := "[Unit]\nDescription=Reality Tunnel 1.1.0\nAfter=network-online.target\nWants=network-online.target\n" +
+	body := "[Unit]\nDescription=Reality Tunnel 1.1.1\nAfter=network-online.target\nWants=network-online.target\n" +
 		"[Service]\nType=simple\nUMask=0077\nNoNewPrivileges=true\nRestart=on-failure\nRestartSec=2\n" +
 		"ExecStart=" + exe + " " + strings.Join(args, " ") + "\n[Install]\nWantedBy=multi-user.target\n"
 	fd, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)

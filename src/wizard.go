@@ -30,8 +30,8 @@ func (p pair) display() error {
 	return nil
 }
 func (m *menuReader) setup() error {
-	header("New tunnel")
-	i, e := m.choice("This server", "Iran    / Enter code", "Kharej  / Generate code")
+	header("This server")
+	i, e := m.choice("Select role", "Iran    / Enter code", "Kharej  / Generate code")
 	if e != nil {
 		return e
 	}
@@ -233,7 +233,12 @@ func (m *menuReader) iran() error {
 		return e
 	}
 	if e = p.call(selection{Mode: "pause"}); e != nil {
-		return fmt.Errorf("pairing %s / %w", p.addr("control"), e)
+		header("Pairing failed")
+		fmt.Printf("  %s   %s   %s\n", aqua("Iran"), muted("-> TCP"), p.addr("control"))
+		if err, ok := e.(net.Error); ok && err.Timeout() {
+			fmt.Println(gold("  Timeout / check Kharej Pair TCP and the address in the code."))
+		}
+		return e
 	}
 	var name string
 	for {
@@ -262,43 +267,72 @@ func (m *menuReader) iran() error {
 }
 func (m *menuReader) compare(p pair, name string) error {
 	var e error
-	fmt.Println("  " + muted("SNI   ") + aqua(name) + "   " + muted("TCP ") + ink(violet, strconv.Itoa(p.Base+1)))
-	fmt.Println("  " + muted("Up to 512 MiB + overhead"))
 	var rr [2]sample
+	var fail [2]string
 	best := -1
 	for i := range rr {
-		label := []string{"Direct", "Reverse"}[i]
-		routeHeading(i, label)
+		if tty {
+			drawBench(p, name, i, rr, fail, best)
+		} else {
+			fmt.Println("  Testing", routes[i])
+		}
+		fmt.Println(muted("  Up to 512 MiB total + overhead"))
 		prev := log.Writer()
 		log.SetOutput(io.Discard)
 		rr[i], e = p.trial(name, i == 1, 20)
 		log.SetOutput(prev)
-		if e != nil || score(rr[i]) == 0 {
+		if e != nil || score(rr[i]) <= 0 {
+			fail[i] = "no throughput"
+			if e != nil {
+				fail[i] = e.Error()
+			}
 			rr[i] = sample{}
-			fmt.Println("  "+ink(rose, "× Failed"), e)
 			continue
 		}
-		drawRate(rr[i])
 		if best < 0 || score(rr[i]) > score(rr[best]) {
 			best = i
 		}
 	}
-	if best < 0 {
-		return errors.New("no usable route / verify link TCP on Kharej for Direct and Iran for Reverse")
-	}
-	line()
-	fmt.Println("  " + chip(mint, "BEST") + "  " + lime([]string{"Direct", "Reverse"}[best]) + muted("   /   speed + RTT"))
 	var id int
 	for {
-		id, e = m.choice("Choose route", "Direct", "Reverse", "Cancel")
-		if e != nil || id == 3 {
-			return e
+		drawBench(p, name, 2, rr, fail, best)
+		if best < 0 {
+			for i, msg := range fail {
+				fmt.Println("  " + routes[i] + "  " + strconv.QuoteToASCII(msg))
+			}
+			return errors.New("no usable route / verify Link TCP on Kharej for Direct and Iran for Reverse")
 		}
-		if score(rr[id-1]) > 0 {
+		raw, err := m.read("  " + aqua("Route ID") + "  /  D details  /  0 back   > ")
+		if err != nil || raw == "0" {
+			return err
+		}
+		if raw == "D" || raw == "d" {
+			header("Diagnostics")
+			for i, msg := range fail {
+				fmt.Println("  " + aqua(routes[i]))
+				if msg != "" {
+					fmt.Println("  " + strconv.QuoteToASCII(msg))
+				} else {
+					drawRate(rr[i])
+				}
+			}
+			if _, err = m.read("  Enter to return "); err != nil {
+				return err
+			}
+			continue
+		}
+		id, err = strconv.Atoi(raw)
+		if err == nil && id >= 1 && id <= 2 && score(rr[id-1]) > 0 {
 			break
 		}
-		fmt.Println("  Route unavailable")
+		if _, err = m.read("  Select an available ID. Enter to retry "); err != nil {
+			return err
+		}
 	}
+	header("Customer ports")
+	fmt.Printf("  %s   %s\n", lime(routes[id-1]+" / TCP/TLS"), muted(p.IP))
+	drawRate(rr[id-1])
+	line()
 	var ports []int
 	for {
 		raw, e := m.read("  Public Iran ports  /  e.g. 443,6009\n  › ")

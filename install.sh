@@ -2,9 +2,9 @@
 set -euo pipefail
 
 case "$(uname -m)" in
-  x86_64|amd64) bin=reality-tunnel-linux-amd64; sum=e62f8f0f3339370aaf0d95f4f38c4c5fc753a65ec19922f8c1e3c2261d811cbd ;;
-  aarch64|arm64) bin=reality-tunnel-linux-arm64; sum=9f43a94bf89a35c20fc72bf7b4c8b08e5f6b203ae69de9e55ea3cc5bfb8061b5 ;;
-  armv7l|armv7) bin=reality-tunnel-linux-armv7; sum=7f2dec1b60b616491d7403a4cdc90697786744aaf50e1fc552eff87134af8d58 ;;
+  x86_64|amd64) bin=reality-tunnel-linux-amd64; sum=b40cd03415bc53e3cecf77644e71ed8b36270b84816b9bbe99360b023626d234 ;;
+  aarch64|arm64) bin=reality-tunnel-linux-arm64; sum=cc5811335c22a54d3ceeada161eadca83d4c2f264bfb02f8657bcdc90a4160cf ;;
+  armv7l|armv7) bin=reality-tunnel-linux-armv7; sum=4adcbe02b58479ed0ad41f2de6c7e46fc2d827812c28c47b1f02f31f53315d7d ;;
   *) echo "Unsupported CPU" >&2; exit 1 ;;
 esac
 [[ $(uname -s) == Linux && -d /run/systemd/system ]] || { echo "Requires Linux and systemd"; exit 1; }

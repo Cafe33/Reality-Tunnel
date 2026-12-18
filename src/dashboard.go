@@ -19,80 +19,90 @@ var tty = func() bool {
 	return e == nil && fi.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb" && os.Getenv("RT_PLAIN") != "1"
 }()
 
-func color(code, s string) string {
+func paint(code, s string) string {
 	if !tty || os.Getenv("NO_COLOR") != "" {
 		return s
 	}
 	return "\x1b[" + code + "m" + s + "\x1b[0m"
 }
-
-const cyan = "83;225;243"
-const violet = "184;151;255"
-const mint = "89;232;170"
-const amber = "255;199;103"
-const rose = "255;113;139"
-const pale = "220;231;248"
-
-func ink(rgb, s string) string  { return color("38;2;"+rgb, s) }
-func chip(rgb, s string) string { return color("1;38;2;14;19;36;48;2;"+rgb, " "+s+" ") }
-func aqua(s string) string      { return ink(cyan, s) }
-func lime(s string) string      { return ink(mint, s) }
-func muted(s string) string     { return ink("141;158;187", s) }
-func gold(s string) string      { return ink(amber, s) }
-func line()                     { fmt.Println("  " + ink("58;80;117", strings.Repeat("─", 44))) }
+func aqua(s string) string  { return paint("1;96", s) }
+func muted(s string) string { return paint("90", s) }
+func lime(s string) string  { return paint("1;92", s) }
+func gold(s string) string  { return paint("1;93", s) }
+func line()                 { fmt.Println(muted("  " + strings.Repeat("─", 72))) }
 func header(name string) {
-	if tty && !sandboxDemo {
+	if tty {
 		fmt.Print("\x1b[2J\x1b[H")
 	}
-	fmt.Println("\n  " + chip(cyan, "RT") + color("1;97", "  REALITY ") + ink(violet, "TUNNEL") + muted("   v1.1.0"))
-	tag := chip(mint, "TLS 1.3")
+	badge := aqua("  TUNNEL MANAGER")
 	if sandboxDemo {
-		tag = chip(amber, "LOCAL")
+		badge = gold("  LOCAL")
 	} else if demo {
-		tag = chip(amber, "PREVIEW")
+		badge = gold("  PREVIEW")
 	}
-	fmt.Println("  " + tag + "  " + ink(pale, name))
+	fmt.Println("  " + paint("1;30;106", "  R  ") + aqua("  REALITY TUNNEL ") + muted("1.1.1 /   ") + paint("1;97", fmt.Sprintf("%-22s", name)) + badge)
 	line()
 }
-func panel(t string) { fmt.Println("\n  " + ink(violet, "┃ ") + ink(pale, t)) }
-func option(i int, v string) {
-	c := cyan
-	if v == "Reverse" || strings.HasPrefix(v, "Kharej") {
-		c = violet
-	}
-	if strings.HasPrefix(v, "Remove") {
-		c = rose
-	}
-	if v == "Cancel" {
-		c = "146;161;183"
-	}
-	fmt.Printf("  %s  %s\n", chip(c, strconv.Itoa(i)), ink(c, v))
-}
+
+func panel(t string)         { fmt.Println("\n  " + aqua(t)) }
+func option(i int, v string) { fmt.Printf("\n  %s  %s\n", aqua(fmt.Sprintf("[%d]", i)), v) }
 func actions() {
-	fmt.Println("\n  " + muted("MANAGE                SYSTEM"))
+	fmt.Println("  " + muted("MANAGE") + "                         " + muted("TOOLS"))
 	labels := []string{"", "New tunnel", "Edit tunnel", "Tunnel status", "Remove tunnel", "Full uninstall", "Exit"}
-	colors := []string{"", cyan, violet, mint, amber, rose, pale}
-	for i := 1; i <= 3; i++ {
-		fmt.Printf("\n  %s  %s   %s  %s\n", chip(colors[i], strconv.Itoa(i)), ink(colors[i], fmt.Sprintf("%-14s", labels[i])), chip(colors[i+3], strconv.Itoa(i+3)), ink(colors[i+3], labels[i+3]))
+	for _, p := range [][2]int{{1, 4}, {2, 5}, {3, 6}} {
+		fmt.Printf("\n  %s  %-23s   %s  %s\n", aqua(fmt.Sprintf("[%d]", p[0])), labels[p[0]], aqua(fmt.Sprintf("[%d]", p[1])), labels[p[1]])
 	}
 	fmt.Println()
 	line()
 }
-func drawHome(items []record, preview bool) {
-	demo = preview
-	header("Dashboard")
-	active := 0
-	for _, v := range items {
-		if serviceStatus(v.Name+".service") == "active" {
-			active++
-		}
+func drawHome(_ []record, preview bool) { demo = preview; header("Dashboard"); actions() }
+
+var routes = [2]string{"Direct", "Reverse"}
+
+func drawBench(p pair, name string, n int, rr [2]sample, fail [2]string, best int) {
+	title := "Link benchmark"
+	if n == 2 {
+		title = "Choose a route"
 	}
-	fmt.Printf("  %s    %s    %s\n", lime(fmt.Sprintf("● %d live", active)), muted(fmt.Sprintf("%d saved", len(items))), aqua("TCP / TLS 1.3"))
-	actions()
-}
-func routeHeading(i int, label string) {
-	c := []string{cyan, violet}[i]
-	fmt.Printf("\n  %s  %s   %s\n", chip(c, fmt.Sprintf("0%d", i+1)), ink(c, strings.ToUpper(label)), muted("measuring ..."))
+	header(title)
+	fmt.Printf("  %s   %s\n", aqua("Direct + Reverse"), muted(p.IP))
+	if name == "" {
+		name = "off"
+	}
+	fmt.Printf("  %s  %s    %s %d\n", muted("SNI"), name, muted("TCP"), p.Base+1)
+	current := "Finished"
+	if n < 2 {
+		current = routes[n] + " / TCP/TLS"
+	}
+	fmt.Printf("  %s%s  %2d/2   %s\n", aqua(strings.Repeat("━", 14*n)), muted(strings.Repeat("─", 28-n*14)), n, current)
+	line()
+	fmt.Println("  " + muted("PROTOCOL") + "       " + aqua("DIRECT") + "                       " + paint("1;95", "REVERSE"))
+	fmt.Println(muted("                 ID   RTT    DOWN      UP     ID   RTT    DOWN      UP"))
+	passed := 0
+	cell := func(i int) string {
+		if fail[i] != "" {
+			return gold(fmt.Sprintf("%-29s", "   unavailable"))
+		}
+		if n == i {
+			return aqua(fmt.Sprintf("%-29s", "   testing ..."))
+		}
+		if n < i {
+			return muted(fmt.Sprintf("%-29s", "   -"))
+		}
+		passed++
+		r := rr[i]
+		v := fmt.Sprintf("%02d %5.1f %7.1f %7.1f    ", i+1, r.RTT, r.Down, r.Up)
+		if n == 2 && i == best {
+			return lime(v)
+		}
+		return v
+	}
+	fmt.Printf("  %-15s%s%s\n", "TCP/TLS", cell(0), cell(1))
+	line()
+	fmt.Printf("  %s    %s    %s\n", muted("RTT ms  /  Mbps"), lime(fmt.Sprintf("%d passed", passed)), gold(fmt.Sprintf("%d failed", n-passed)))
+	if n == 2 && best >= 0 {
+		fmt.Printf("  %s  %s / TCP/TLS   %s\n", lime(fmt.Sprintf("BEST  %02d", best+1)), routes[best], muted(fmt.Sprintf("score %.1f", score(rr[best]))))
+	}
 }
 func (m *menuReader) privateCode() (string, error) {
 	if os.Getenv("TERM") != "" {
@@ -105,19 +115,7 @@ func (m *menuReader) privateCode() (string, error) {
 	return m.read("Private RT11 code: ")
 }
 func drawRate(s sample) {
-	c := cyan
-	if s.Reverse {
-		c = violet
-	}
-	fmt.Printf("  %s   %s\n", muted("RTT "), gold(fmt.Sprintf("%.2f ms", s.RTT)))
-	peak := max(1.0, s.Down, s.Up)
-	for _, x := range []struct {
-		label, rgb string
-		v          float64
-	}{{"↓ DL", c, s.Down}, {"↑ UL", mint, s.Up}} {
-		n := int(16*x.v/peak + 0.5)
-		fmt.Println("  " + ink(x.rgb, x.label) + "  " + ink(x.rgb, strings.Repeat("━", n)) + ink("63;74;99", strings.Repeat("─", 16-n)) + " " + ink(pale, fmt.Sprintf("%8.1f", x.v)) + muted(" Mbps"))
-	}
+	fmt.Printf("  %s %.2f ms     %s %.1f Mbps     %s %.1f Mbps\n", muted("RTT"), s.RTT, aqua("DOWN"), s.Down, lime("UP"), s.Up)
 }
 func result(v record) bool {
 	var r reading
